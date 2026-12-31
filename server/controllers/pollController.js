@@ -1,4 +1,4 @@
-const { Poll } = require('../models/MockPoll');
+const { Poll } = require('../models/Poll');
 const { v4: uuidv4 } = require('uuid');
 
 const createPoll = async (req, res) => {

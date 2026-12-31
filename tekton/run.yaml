@@ -1,0 +1,14 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: livepoll-
+spec:
+  pipelineRef:
+    name: livepoll
+  params:
+    - name: revision
+      value: feature/livepoll-mongodb-docker
+  workspaces:
+    - name: source
+      # Give the clone Task fresh temporary storage for this run.
+      emptyDir: {}
