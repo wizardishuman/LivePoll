@@ -1,4 +1,5 @@
-const { Poll, Vote } = require('../models/MockPoll');
+const { Poll, Vote } = require('../models/Poll');
+const { isOptionIndex } = require('../utils/vote-option.cjs');
 
 const vote = async (req, res) => {
   try {
@@ -12,7 +13,7 @@ const vote = async (req, res) => {
       return res.status(400).json({ error: 'Browser fingerprint required' });
     }
 
-    if (typeof optionIndex !== 'number' || optionIndex < 0) {
+    if (!isOptionIndex(optionIndex)) {
       return res.status(400).json({ error: 'Invalid option index' });
     }
 
@@ -44,12 +45,11 @@ const vote = async (req, res) => {
 
     await vote.save();
 
-    await Poll.updateOne(
-      { pollId, 'options.optionIndex': optionIndex },
-      { $inc: { 'options.$.votes': 1 } }
+    const updatedPoll = await Poll.findOneAndUpdate(
+      { pollId },
+      { $inc: { [`options.${optionIndex}.votes`]: 1 } },
+      { new: true }
     );
-
-    const updatedPoll = await Poll.findOne({ pollId });
 
     req.io.to(pollId).emit('voteUpdate', {
       pollId,
