@@ -1,0 +1,18 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: livepoll-
+spec:
+  pipelineRef:
+    name: livepoll
+  taskRunTemplate:
+    serviceAccountName: livepoll-ci
+  timeouts:
+    pipeline: 45m
+  params:
+    - name: revision
+      value: main
+  workspaces:
+    - name: source
+      # Give the clone Task fresh temporary storage for this run.
+      emptyDir: {}

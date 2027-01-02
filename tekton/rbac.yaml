@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: livepoll-ci
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: livepoll-builds
+rules:
+  - apiGroups: [build.openshift.io]
+    resources: [buildconfigs]
+    verbs: [create, get, list, watch, delete]
+  - apiGroups: [build.openshift.io]
+    resources: [buildconfigs/instantiatebinary]
+    verbs: [create]
+  - apiGroups: [build.openshift.io]
+    resources: [builds]
+    verbs: [get, list, watch]
+  - apiGroups: [build.openshift.io]
+    resources: [builds/log]
+    verbs: [get]
+  - apiGroups: ['']
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: ['']
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: livepoll-builds
+subjects:
+  - kind: ServiceAccount
+    name: livepoll-ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: livepoll-builds

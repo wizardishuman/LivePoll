@@ -4,8 +4,8 @@ import { io } from 'socket.io-client';
 export const useSocket = () => {
   const [socket, setSocket] = useState(null);
 
-  useEffect(() => {
-    const socketInstance = io(import.meta.env.VITE_API_URL || 'http://localhost:5000');
+  useEffect(() => {// client/src/hooks/useSocket.js
+const socketInstance = io(import.meta.env.VITE_API_URL || window.location.origin);
     
     setSocket(socketInstance);
 

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: livepoll
+description: LivePoll frontend, API, and MongoDB
+type: application
+version: 0.1.0

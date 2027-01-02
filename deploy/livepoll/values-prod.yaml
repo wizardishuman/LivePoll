@@ -1,0 +1,10 @@
+# Replace the host with an admitted Route hostname for this environment.
+host: livepoll.example.com
+api:
+  replicas: 2
+  digest: sha256:1659ef6ab402f97839378112cad8af59b80f4bc78d506c0d0de574bdb73ae4de
+ui:
+  replicas: 2
+  digest: sha256:8c67cdd6f1b5bf03693a2b41fcbd8498ee25d16bd2010e69072dc210c698044b
+mongo:
+  storage: 10Gi

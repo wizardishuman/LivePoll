@@ -1,0 +1,28 @@
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: livepoll-server
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: livepoll-client
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: livepoll-service-ca
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: livepoll-image-builder
+subjects:
+  - kind: ServiceAccount
+    name: livepoll-ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:image-builder

@@ -1,0 +1,121 @@
+{{- $host := required "Set host in the environment values file" .Values.host -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: livepoll-mongodb
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.mongo.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: livepoll-mongodb
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  selector:
+    app: livepoll-mongodb
+  ports:
+    - port: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livepoll-mongodb
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: livepoll-mongodb
+  template:
+    metadata:
+      labels:
+        app: livepoll-mongodb
+    spec:
+      containers:
+        - name: mongodb
+          image: {{ .Values.mongo.image | quote }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.mongo.secretName }}
+          readinessProbe:
+            tcpSocket:
+              port: 27017
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: livepoll-mongodb
+{{- range $name, $component := dict "api" (dict "repo" "server" "port" 5000 "values" .Values.api) "ui" (dict "repo" "client" "port" 8080 "values" .Values.ui) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livepoll-{{ $name }}
+spec:
+  replicas: {{ $component.values.replicas }}
+  selector:
+    matchLabels:
+      app: livepoll-{{ $name }}
+  template:
+    metadata:
+      labels:
+        app: livepoll-{{ $name }}
+    spec:
+      containers:
+        - name: {{ $name }}
+          image: {{ printf "%s/livepoll-%s@%s" $.Values.registry $component.repo (required (printf "Set %s.digest" $name) $component.values.digest) | quote }}
+          ports:
+            - containerPort: {{ $component.port }}
+          {{- if eq $name "api" }}
+          env:
+            - name: FRONTEND_URL
+              value: {{ printf "https://%s" $host | quote }}
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ default $.Values.mongo.secretName $.Values.api.mongoSecretName }}
+                  key: MONGODB_URI
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: {{ ternary "/health" "/" (eq $name "api") }}
+              port: {{ $component.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: livepoll-{{ $name }}
+spec:
+  selector:
+    app: livepoll-{{ $name }}
+  ports:
+    - name: http
+      port: {{ $component.port }}
+{{- end }}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: livepoll
+spec:
+  host: {{ $host | quote }}
+  to:
+    kind: Service
+    name: livepoll-ui
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

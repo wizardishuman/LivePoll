@@ -1,0 +1,51 @@
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: livepoll-vault
+  namespace: sharoq1356-dev
+spec:
+  provider:
+    vault:
+      server: https://vault.sharoq1356-dev.svc:8200
+      path: livepoll
+      version: v2
+      caProvider:
+        type: ConfigMap
+        name: vault-sandbox-ca
+        key: service-ca.crt
+      auth:
+        appRole:
+          path: approle
+          roleRef:
+            name: livepoll-eso-auth
+            key: role-id
+          secretRef:
+            name: livepoll-eso-auth
+            key: secret-id
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: livepoll-mongodb-uri
+  namespace: sharoq1356-dev
+spec:
+  refreshInterval: 5m
+  secretStoreRef:
+    name: livepoll-vault
+    kind: SecretStore
+  target:
+    name: livepoll-mongodb-from-vault
+    creationPolicy: Owner
+  data:
+    - secretKey: MONGODB_USERNAME
+      remoteRef:
+        key: mongodb
+        property: username
+    - secretKey: MONGODB_PASSWORD
+      remoteRef:
+        key: mongodb
+        property: password
+    - secretKey: MONGODB_URI
+      remoteRef:
+        key: mongodb
+        property: uri

@@ -1,0 +1,198 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: livepoll-ci
+spec:
+  params:
+    - name: revision
+      type: string
+
+  workspaces:
+    - name: source
+
+  steps:
+    - name: clone
+      image: docker.io/alpine/git:2.47.2
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: GIT_REVISION
+          value: $(params.revision)
+      script: |
+        #!/bin/sh
+        set -eu
+
+        # Let Git create the repo directory inside the workspace.
+        test "$GIT_REVISION" = main || { echo "Publishing runs must use main"; exit 1; }
+        git clone --branch "$GIT_REVISION" \
+          https://github.com/shariq1356/LivePoll.git repo
+
+        # Show the checked-out commit and verify both Dockerfiles exist.
+        git -C repo log -1 --format='%h %s'
+        test -f repo/client/Dockerfile
+        test -f repo/server/Dockerfile
+        echo "Both Dockerfiles are present"
+
+        # Save only committed files for the binary builds.
+        git -C repo rev-parse HEAD > commit-sha
+        for component in server client; do
+          git -C repo archive --format=tar.gz "HEAD:$component" > "$component.tar.gz"
+        done
+
+    - name: test-api
+      image: docker.io/library/node:24-bookworm-slim
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: MONGODB_URI
+          value: mongodb://127.0.0.1:27017/livepoll_test
+        - name: npm_config_cache
+          value: /tmp/livepoll-npm-cache
+      script: |
+        #!/bin/sh
+        set -eu
+
+        # Enter the checkout after the clone step has finished.
+        cd repo/server
+        npm ci
+        npm test
+
+    - name: quality
+      image: docker.io/library/node:24-bookworm-slim
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: npm_config_cache
+          value: /tmp/livepoll-npm-cache
+      script: |
+        #!/bin/sh
+        set -eu
+        cd repo/client
+        npm ci
+        npm run lint
+        npm run build
+        cd ../server
+        npm ci
+        npm run test:unit
+        npm run typecheck
+
+    # Optional SonarQube demonstration. Enable with a Sandbox-reachable server.
+    # - name: sonarqube
+    #   image: docker.io/sonarsource/sonar-scanner-cli:latest
+    #   workingDir: $(workspaces.source.path)
+    #   env:
+    #     - name: SONAR_USER_HOME
+    #       value: /tmp/livepoll-sonar
+    #     - name: SONAR_HOST_URL
+    #       valueFrom:
+    #         secretKeyRef:
+    #           name: livepoll-sonar
+    #           key: url
+    #     - name: SONAR_TOKEN
+    #       valueFrom:
+    #         secretKeyRef:
+    #           name: livepoll-sonar
+    #           key: token
+    #   script: |
+    #     #!/bin/sh
+    #     set -eu
+    #     cd repo
+    #     sonar-scanner
+
+    - name: build-publish
+      image: quay.io/openshift/origin-cli:4.22
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+      script: |
+        #!/bin/sh
+        set -eu
+        cd repo
+        sh tekton/ci/build-publish.sh
+
+    - name: scan-images
+      image: docker.io/library/node:24-bookworm
+      workingDir: $(workspaces.source.path)
+      volumeMounts:
+        - name: registry
+          mountPath: /registry
+          readOnly: true
+      script: |
+        #!/bin/sh
+        set -eu
+        cd repo
+        sh tekton/ci/registry-check.sh scan
+
+    - name: sign-images
+      image: docker.io/library/node:24-bookworm
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: COSIGN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: livepoll-cosign
+              key: password
+      volumeMounts:
+        - name: registry
+          mountPath: /registry
+          readOnly: true
+        - name: signing
+          mountPath: /signing
+          readOnly: true
+      script: |
+        #!/bin/sh
+        set -eu
+        cd repo
+        sh tekton/ci/registry-check.sh sign
+
+
+  sidecars:
+    - name: mongodb
+      image: docker.io/library/mongo:8
+      script: |
+        #!/bin/sh
+        set -eu
+
+        # Use a temporary directory writable by OpenShift's assigned UID.
+        db_dir=$(mktemp -d /tmp/livepoll-mongo.XXXXXX)
+        exec mongod --bind_ip 127.0.0.1 --port 27017 --dbpath "$db_dir"
+  volumes:
+    - name: registry
+      configMap:
+        name: livepoll-service-ca
+        items:
+          - key: service-ca.crt
+            path: service-ca.crt
+    - name: signing
+      secret:
+        secretName: livepoll-cosign
+        items:
+          - key: cosign.key
+            path: cosign.key
+          - key: cosign.pub
+            path: cosign.pub
+
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: livepoll
+spec:
+  params:
+    - name: revision
+      type: string
+      default: main
+
+  workspaces:
+    - name: source
+
+  tasks:
+    - name: ci
+      taskRef:
+        name: livepoll-ci
+      params:
+        - name: revision
+          value: $(params.revision)
+      workspaces:
+        - name: source
+          workspace: source

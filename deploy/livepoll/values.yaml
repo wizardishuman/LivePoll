@@ -1,0 +1,12 @@
+registry: image-registry.openshift-image-registry.svc:5000/sharoq1356-dev
+host: ""
+mongo:
+  image: docker.io/library/mongo:8
+  storage: 1Gi
+  secretName: livepoll-mongodb
+api:
+  replicas: 1
+  digest: ""
+ui:
+  replicas: 1
+  digest: ""
